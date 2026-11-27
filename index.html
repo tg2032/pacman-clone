@@ -419,8 +419,11 @@ function makeGhost(name, color, scatter, c, r, need) {
     queued: need !== null,                  // 最初の出撃待ち
     need: need || 0,
     blocked: false,
+    recovered: false,                       // このパワーエサの効果中に一度食べられて復活した(もう青くならない)
   };
 }
+// イジケ(食べられる)状態かどうか。一度食べられたゴーストは、次のパワーエサまで通常の状態に戻る
+const isFrightened = g => frightTimer > 0 && g.mode !== "eyes" && !g.recovered;
 // レベルごとの「出るのに必要なエサの数」[ピンキー, インキー, クライド]
 function releaseNeeds(level) { return level <= 1 ? [0, 30, 60] : level === 2 ? [0, 0, 50] : [0, 0, 0]; }
 let releaseDots = 0, idleTime = 0;   // 出撃判定用：食べたエサの数 / 最後にエサを食べてからの時間
@@ -571,8 +574,10 @@ function pause() {
 function resume() {
   if (state.phase === "paused") setPhase(state.resumeTo, state.resumeTimer);
 }
+const GAMEOVER_GUARD = 1;   // ゲームオーバー直後の秒数。この間のタップ / SPACE は受け付けない(結果を見る前に次が始まらないように)
 // タップ / SPACE は、READY や演出中の連打でうっかり止まらないよう、プレイ中だけポーズする
 function handleAction() {
+  if (state.phase === "gameover" && state.timer > 0) return;
   if (state.phase === "title" || state.phase === "gameover") newGame();
   else if (state.phase === "play") pause();
   else if (state.phase === "paused") resume();
@@ -709,6 +714,7 @@ wrapEl.addEventListener("pointercancel", endSwipe);
 const pad = { action: false };
 function pollGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let action = false;                // どれか1台でもボタンを押しているか(台ごとに判定すると、2台以上で毎フレーム切り替わる)
   for (const p of pads) {
     if (!p) continue;
     const btn = i => !!(p.buttons[i] && p.buttons[i].pressed);
@@ -716,10 +722,10 @@ function pollGamepad() {
     const dir = (btn(12) || ay < -0.5) ? "up" : (btn(13) || ay > 0.5) ? "down"
               : (btn(14) || ax < -0.5) ? "left" : (btn(15) || ax > 0.5) ? "right" : null;
     if (dir) handleDir(dir);
-    const action = btn(0) || btn(9);
-    if (action && !pad.action) handleAction();
-    pad.action = action;
+    action = action || btn(0) || btn(9);
   }
+  if (action && !pad.action) handleAction();
+  pad.action = action;
 }
 
 // タブが裏に回ったら自動でポーズ
@@ -788,7 +794,10 @@ function pacArrive() {
     addScore(50);
     frightTimer = Math.max(2, DIFFS[state.difficulty].fright - (state.level - 1) * 0.6);
     state.ghostCombo = 0;
-    for (const g of ghosts) if (g.mode === "out") reverse(g);
+    for (const g of ghosts) {
+      if (g.mode !== "eyes") g.recovered = false;   // 目玉で巣に戻っている途中のゴーストは、青くならずに復活する
+      if (g.mode === "out") reverse(g);
+    }
     pac.stall = EAT_STALL_POWER;
     sfx.power();
     onPelletEaten();
@@ -811,7 +820,7 @@ function onPelletEaten() {
 function ghostTarget(g) {
   if (g.mode === "eyes") return HOUSE;
   if (g.mode === "house") return DOOR_OUT;
-  if (frightTimer > 0) return null;                 // ランダム移動
+  if (isFrightened(g)) return null;                 // ランダム移動
   const elroy = g.name === "blinky" && pelletsLeft <= ELROY_AT;
   if (modeIndex % 2 === 0 && !elroy) return g.scatter;
 
@@ -873,7 +882,7 @@ function ghostSpeed(g) {
   if (g.mode === "eyes") return 15;
   if (g.mode === "house") return 4;
   let s = base;
-  if (frightTimer > 0) s = base * 0.55;
+  if (isFrightened(g)) s = base * 0.55;
   else if (g.name === "blinky") s = base * (pelletsLeft <= ELROY_AT / 2 ? 1.1 : pelletsLeft <= ELROY_AT ? 1.05 : 1);
   if (g.r === 14 && (g.c <= 5 || g.c >= 22)) s *= 0.55; // ワープトンネルでは減速
   return s;
@@ -907,12 +916,13 @@ function collide() {
     if (g.mode === "eyes") continue;
     const q = actorPos(g);
     if (Math.hypot(p.x - q.x, p.y - q.y) > TILE * 0.7) continue;
-    if (frightTimer > 0) {
+    if (isFrightened(g)) {
       state.ghostCombo = Math.min(state.ghostCombo + 1, 4);
       const pts = 200 * Math.pow(2, state.ghostCombo - 1);
       addScore(pts);
       popups.push({ x: q.x, y: q.y, text: String(pts), t: 1, color: "#58e8ff" });
       g.mode = "eyes";
+      g.recovered = true;
       g.blocked = false;
       state.freeze = 0.4;
       sfx.eatGhost();
@@ -959,12 +969,13 @@ function update(dt) {
         setPhase("ready", 1.8);
       } else { // dying
         state.lives--; state.missed = true;
-        if (state.lives <= 0) { recordScore(); setPhase("gameover"); }
+        if (state.lives <= 0) { recordScore(); setPhase("gameover", GAMEOVER_GUARD); }
         else { resetActors(); setPhase("ready", 1.8); }
       }
     }
     return;
   }
+  if (state.phase === "gameover" && state.timer > 0) state.timer -= dt;
   if (state.phase !== "play") return;
 
   // ゴースト撃破直後の一瞬の停止
@@ -1161,7 +1172,7 @@ function drawPac() {
 function drawGhost(g, time) {
   const { x, y } = actorPos(g);
   const R = TILE * 0.46;
-  const fright = frightTimer > 0 && g.mode !== "eyes";
+  const fright = isFrightened(g);
   const flash = !REDUCE_MOTION && fright && frightTimer < 2 && Math.sin(time * 18) > 0;
 
   if (g.mode !== "eyes") {

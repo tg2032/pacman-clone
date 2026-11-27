@@ -89,6 +89,32 @@ frame.addEventListener("load", () => {
     for (let i = 0; i < 1200 && b.mode !== "out"; i++) { P.tick(0.025); if (seq[seq.length - 1] !== b.mode) seq.push(b.mode); }
     if (seq.join() !== "eyes,house,out") return seq;
   });
+  t("食べられて復活したゴーストは、効果時間中でも青くならず触れるとミス。次のパワーエサで再び食べられる", () => {
+    const park = g => { g.mode = "house"; g.release = 9999; g.queued = false; };
+    const revive = () => {                                             // ブリンキーを食べて、巣から出てくるまで進める
+      freshPlay(); P.ghosts.slice(1).forEach(park); P.frightTimer = 999; const b = P.ghosts[0]; ghostOnPac(b); P.tick(0.05);
+      P.pac.stall = 999;
+      for (let i = 0; i < 1200 && b.mode !== "out"; i++) P.tick(0.025);
+      return b;
+    };
+    const eatPower = () => { place(13, 23, 0, "left"); P.pac.stall = 0; P.grid[23][12] = "o"; for (let i = 0; i < 100 && P.grid[23][12] === "o"; i++) P.tick(1 / 120); P.pac.stall = 999; };
+    let b = revive(); if (!(b.mode === "out" && P.frightTimer > 0)) return [b.mode, P.frightTimer];
+    b.r = 5; b.c = 10; const revived = P.ghostSpeed(b); const other = P.ghosts[1]; other.r = 5; other.c = 10; const blue = P.ghostSpeed(other);
+    if (!(revived === 6.2 && blue < revived)) return { revived, blue };
+    const turns = new Set();                                           // 交差点では(ランダムではなく)狙いに向かって曲がる
+    for (let i = 0; i < 20; i++) { Object.assign(b, { c: 7, r: 5, prog: 0.99, dir: "left", blocked: false }); P.tick(1 / 120); turns.add(b.dir); }
+    if (turns.size !== 1) return ["revived ghost must not wander", [...turns]];
+    Object.assign(b, { c: 10, r: 5, prog: 0, dir: "left", blocked: false }); P.draw(0);   // 見た目も本来の色(赤)に戻る
+    const D = P.DPR, px = doc.getElementById("game").getContext("2d").getImageData(Math.round(200 * D), Math.round(100 * D), Math.round(20 * D), Math.round(20 * D)).data;
+    let red = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 240 && px[i + 1] < 30 && px[i + 2] < 30) red++;
+    if (!(red > 20)) return ["revived ghost must be drawn in its own color", red];
+    ghostOnPac(b); P.tick(0.01); if (P.state.phase !== "dying") return ["revived ghost must be dangerous", P.state.phase, b.mode];
+    b = revive(); eatPower(); ghostOnPac(b); const s = P.state.score; P.tick(0.01);
+    if (!(b.mode === "eyes" && P.state.score - s === 200)) return ["edible again", b.mode, P.state.score - s];
+    freshPlay(); P.ghosts.slice(1).forEach(park); P.frightTimer = 999; b = P.ghosts[0]; ghostOnPac(b); P.tick(0.05);
+    P.state.freeze = 0; b.c = 1; b.r = 29; b.prog = 0; eatPower();    // 目玉で戻る途中に次のパワーエサ
+    if (!(b.mode === "eyes" && b.recovered)) return ["eyes keep recovered", b.mode, b.recovered];
+  });
   t("コンボ得点は 200→400→800→1600", () => {
     freshPlay(); P.frightTimer = 999; const got = [];
     for (let i = 0; i < 4; i++) { const g = P.ghosts[i]; for (let dc = -3; dc <= 3; dc++) for (const rr of [P.pac.r]) { const cc = ((P.pac.c + dc) % 28 + 28) % 28; if (".o".includes(P.grid[rr][cc])) P.grid[rr][cc] = " "; }   /* 近くのエサを除き、エサの得点が混ざらないようにする */ ghostOnPac(g); const s = P.state.score; P.tick(0.05); P.state.freeze = 0; got.push(P.state.score - s); }
@@ -119,7 +145,17 @@ frame.addEventListener("load", () => {
     ghostOnPac(P.ghosts[0]); P.tick(0.05); P.tick(2.0);
     if (P.state.phase !== "gameover") return P.state.phase;
     const txt = doc.getElementById("ovText").textContent; if (!txt.startsWith("NEW HIGH SCORE")) return txt;
-    P.handleAction(); if (!(P.state.phase === "ready" && P.state.score === 0 && P.state.lives === 3)) return [P.state.phase, P.state.score, P.state.lives];
+    P.tick(1); P.handleAction(); if (!(P.state.phase === "ready" && P.state.score === 0 && P.state.lives === 3)) return [P.state.phase, P.state.score, P.state.lives];
+  });
+  t("ゲームオーバー直後の約1秒はタップ/SPACEで次が始まらない（Rと難易度選択は使える）", () => {
+    const over = () => { freshPlay(); P.state.lives = 1; ghostOnPac(P.ghosts[0]); P.tick(0.05); for (let i = 0; i < 600 && P.state.phase === "dying"; i++) P.tick(1 / 120); };
+    over(); if (P.state.phase !== "gameover") return P.state.phase;
+    P.handleAction(); P.tick(0.8); P.handleAction(); if (P.state.phase !== "gameover") return ["too early", P.state.phase];
+    P.setDifficulty("hard"); if (P.state.difficulty !== "hard") return "difficulty blocked";
+    P.tick(0.3); P.handleAction(); if (P.state.phase !== "ready") return ["after guard", P.state.phase];
+    P.setPhase("title"); P.setDifficulty("normal");
+    over(); P.handleRestart(); if (P.state.phase !== "ready") return ["R", P.state.phase];
+    P.setPhase("title"); clearRank();
   });
   t("レベルクリアで次のレベルへ（エサが復元される）", () => {
     freshPlay(); P.pelletsLeft = 1; P.tick(0.5); if (P.state.phase !== "levelclear") return P.state.phase;
@@ -208,6 +244,10 @@ frame.addEventListener("load", () => {
     pads = [mk([0])]; P.pollGamepad(); if (P.state.phase !== "paused") return ["A pause", P.state.phase];
     P.pollGamepad(); if (P.state.phase !== "paused") return "held button must not toggle again";
     pads = [mk([])]; P.pollGamepad(); pads = [mk([9])]; P.pollGamepad(); if (P.state.phase !== "play") return ["Start resume", P.state.phase];
+    pads = [mk([])]; P.pollGamepad();
+    pads = [mk([0]), mk([])]; for (let i = 0; i < 3; i++) P.pollGamepad();   // 2台接続：押しっぱなしでも切り替えは1回
+    if (P.state.phase !== "paused") return ["two pads", P.state.phase];
+    pads = [mk([]), mk([])]; P.pollGamepad(); pads = [mk([]), mk([9])]; P.pollGamepad(); P.pollGamepad(); if (P.state.phase !== "play") return ["second pad", P.state.phase];
     pads = [null]; P.pollGamepad();
   });
   t("ウィンドウがフォーカスを失うとポーズする（ポーズ中は進まない）", () => {
