@@ -359,6 +359,17 @@ frame.addEventListener("load", async () => {
     ls.removeItem("pacman-high"); P.state.high = 0; P.setPhase("title");
     if (!(kept === "5000" && loaded === 5000)) return { kept, loaded };
   });
+  t("READY 中は盤面を暗くせず、文字は巣の下と盤面の下端に出る（ポーズ中は暗くする）", () => {
+    P.newGame();
+    const o = doc.getElementById("overlay"), box = o.getBoundingClientRect();
+    const bg = () => win.getComputedStyle(o).backgroundColor;
+    const at = id => { const r = doc.getElementById(id).getBoundingClientRect(); return [(r.top - box.top) / box.height, (r.bottom - box.top) / box.height]; };
+    const readyBg = bg(), title = at("ovTitle"), text = at("ovText");
+    win.dispatchEvent(new win.Event("blur")); const pausedBg = bg(), pausedClass = o.classList.contains("ready");
+    P.setPhase("title");
+    const inRow = title[0] > 16 / 31 && title[1] < 19 / 31, atBottom = text[0] > 29 / 31 && text[1] <= 1.001;
+    if (!(readyBg === "rgba(0, 0, 0, 0)" && pausedBg !== readyBg && !pausedClass && inRow && atBottom)) return { readyBg, pausedBg, pausedClass, title, text };
+  });
   t("ストレージが使えない環境でもゲームが動く（保存が例外を投げても続行）", () => {
     const proto = win.Storage.prototype, getI = proto.getItem, setI = proto.setItem;
     proto.getItem = () => { throw new Error("denied"); }; proto.setItem = () => { throw new Error("denied"); };

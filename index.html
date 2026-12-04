@@ -116,6 +116,12 @@
   }
   #overlay div { text-wrap: balance; }
   #overlay.hidden { display: none; }
+  /* READY は盤面を暗くせず、迷路とゴーストの位置を見ながら待てるようにする。
+     「READY!」は巣の下の通路(17行目)、難易度と残機は一番下の壁の上に置く */
+  #overlay.ready { background: transparent; padding: 0; }
+  #overlay.ready #ovTitle, #overlay.ready #ovText { position: absolute; left: 50%; transform: translate(-50%, -50%); white-space: nowrap; line-height: 1.2; }
+  #overlay.ready #ovTitle { top: 56.5%; font-size: clamp(16px, 4.6vw, 22px); text-shadow: 0 0 4px #000, 0 0 8px #000; }
+  #overlay.ready #ovText { top: 98.4%; font-size: 11px; padding: 0 8px; background: #000; border-radius: 6px; }
   #overlay .big { font-size: clamp(20px, 6vw, 26px); color: var(--accent); letter-spacing: .1em; }
   #overlay .small { font-size: 12px; opacity: .75; }
   #rank { list-style: none; margin: 2px 0; padding: 0; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
@@ -1298,6 +1304,7 @@ const HINT_TOUCH = "スワイプ / 十字ボタンで移動　⟳：リスター
 function updateOverlay() {
   const show = (title, text, hint = "") => {
     el.overlay.classList.remove("hidden");
+    el.overlay.classList.toggle("ready", state.phase === "ready");
     el.ovTitle.textContent = title;
     el.ovText.textContent = text;
     el.ovHint.textContent = hint;
