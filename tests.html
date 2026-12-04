@@ -115,6 +115,27 @@ frame.addEventListener("load", () => {
     P.state.freeze = 0; b.c = 1; b.r = 29; b.prog = 0; eatPower();    // 目玉で戻る途中に次のパワーエサ
     if (!(b.mode === "eyes" && b.recovered)) return ["eyes keep recovered", b.mode, b.recovered];
   });
+  t("撃破の停止中：パックマンと食べた相手は隠れ、先に食べた目玉だけが動き続け、停止が終わると再び描かれる", () => {
+    freshPlay(); P.frightTimer = 999; P.ghosts.slice(2).forEach(g => { g.mode = "house"; g.release = 9999; g.queued = false; });
+    const [a, b] = P.ghosts; place(6, 5, 0, "left"); P.pac.stall = 999;
+    Object.assign(a, { c: 21, r: 29, prog: 0, dir: "left", mode: "eyes", blocked: false });   // 先に食べられた目玉
+    ghostOnPac(b); P.tick(1 / 120); if (!(b.mode === "eyes" && P.state.freeze > 0)) return [b.mode, P.state.freeze];
+    const pos = g => [g.c, g.r, g.prog.toFixed(3)].join(), a0 = pos(a), b0 = pos(b), pac0 = pos(P.pac);
+    P.tick(0.2); if (!(pos(a) !== a0 && pos(b) === b0 && pos(P.pac) === pac0)) return { a: [a0, pos(a)], b: [b0, pos(b)] };
+    const yellowAndEye = () => {                                       // 撃破位置の黄色(パックマン)と青い瞳(目玉)の画素数
+      P.popups.length = 0; P.draw(0); const D = P.DPR, p = P.actorPos(P.pac);
+      const d = doc.getElementById("game").getContext("2d").getImageData(Math.round((p.x - 10) * D), Math.round((p.y - 10) * D), Math.round(20 * D), Math.round(20 * D)).data;
+      let yellow = 0, eye = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] > 240 && d[i + 1] > 200 && d[i + 1] < 245 && d[i + 2] < 90) yellow++;
+        if (d[i] < 60 && d[i + 1] < 60 && d[i + 2] > 230) eye++;
+      }
+      return { yellow, eye };
+    };
+    const during = yellowAndEye(); if (during.yellow || during.eye) return { during };
+    P.tick(0.25); const p = P.actorPos(P.pac); Object.assign(b, { c: P.pac.c, r: P.pac.r, prog: 0, mode: "eyes" });
+    P.state.freeze = 0; const after = yellowAndEye(); if (!(after.yellow > 0 && after.eye > 0)) return { after };
+  });
   t("コンボ得点は 200→400→800→1600", () => {
     freshPlay(); P.frightTimer = 999; const got = [];
     for (let i = 0; i < 4; i++) { const g = P.ghosts[i]; for (let dc = -3; dc <= 3; dc++) for (const rr of [P.pac.r]) { const cc = ((P.pac.c + dc) % 28 + 28) % 28; if (".o".includes(P.grid[rr][cc])) P.grid[rr][cc] = " "; }   /* 近くのエサを除き、エサの得点が混ざらないようにする */ ghostOnPac(g); const s = P.state.score; P.tick(0.05); P.state.freeze = 0; got.push(P.state.score - s); }

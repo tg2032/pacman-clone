@@ -927,6 +927,7 @@ function collide() {
       g.recovered = true;
       g.blocked = false;
       state.freeze = 0.4;
+      state.eatenGhost = g;               // 停止中は得点だけを見せるので、描かない相手を覚えておく
       sfx.eatGhost();
       buzz(25);
     } else {
@@ -980,8 +981,12 @@ function update(dt) {
   if (state.phase === "gameover" && state.timer > 0) state.timer -= dt;
   if (state.phase !== "play") return;
 
-  // ゴースト撃破直後の一瞬の停止
-  if (state.freeze > 0) { state.freeze -= dt; return; }
+  // ゴースト撃破直後の一瞬の停止。アーケード版と同じく、先に食べられていた目玉だけは巣へ戻り続ける
+  if (state.freeze > 0) {
+    state.freeze -= dt;
+    for (const g of ghosts) if (g.mode === "eyes" && g !== state.eatenGhost) step(g, ghostSpeed(g), dt, ghostArrive, true);
+    return;
+  }
 
   // モード（追跡／散開）タイマー
   if (frightTimer > 0) {
@@ -1234,8 +1239,11 @@ function draw(time) {
   // 左右のワープ通路で端にまたがるキャラは、反対側にも同じ姿を描いて途切れさせない
   const copies = a => { const x = actorPos(a).x; return x < TILE ? [0, W] : x > W - TILE ? [0, -W] : [0]; };
   const drawAt = (a, fn) => { for (const dx of copies(a)) { ctx.save(); ctx.translate(dx, 0); fn(); ctx.restore(); } };
-  drawAt(pac, drawPac);
-  if (scene() !== "dying" && scene() !== "levelclear") for (const g of ghosts) drawAt(g, () => drawGhost(g, time));
+  const eating = scene() === "play" && state.freeze > 0;   // ゴーストを食べた直後：パックマンと相手を隠して得点を見せる
+  if (!eating) drawAt(pac, drawPac);
+  if (scene() !== "dying" && scene() !== "levelclear") {
+    for (const g of ghosts) if (!(eating && g === state.eatenGhost)) drawAt(g, () => drawGhost(g, time));
+  }
   drawPopups();
 }
 
