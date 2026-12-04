@@ -726,22 +726,35 @@ function endSwipe(e) {
 wrapEl.addEventListener("pointerup", endSwipe);
 wrapEl.addEventListener("pointercancel", endSwipe);
 
-// ゲームパッド：十字キー/左スティックで移動、A（Start）ボタンでスタート/ポーズ
-const pad = { action: false };
+// ゲームパッド：十字キー/左スティックで移動、A（Start）ボタンでスタート/ポーズ、Back（Select）でリスタート。
+// スタート前（タイトル／ゲームオーバー）は左右で難易度を選ぶ
+const pad = { action: false, back: false, dir: null };
+function stepDifficulty(delta) {
+  const keys = Object.keys(DIFFS);
+  const next = keys[keys.indexOf(state.difficulty) + delta];
+  if (next) setDifficulty(next);                 // 端では止まる
+}
 function pollGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  let action = false;                // どれか1台でもボタンを押しているか(台ごとに判定すると、2台以上で毎フレーム切り替わる)
+  let action = false, back = false, dir = null;  // 全台分をまとめる(台ごとに判定すると、2台以上で毎フレーム切り替わる)
   for (const p of pads) {
     if (!p) continue;
     const btn = i => !!(p.buttons[i] && p.buttons[i].pressed);
     const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
-    const dir = (btn(12) || ay < -0.5) ? "up" : (btn(13) || ay > 0.5) ? "down"
-              : (btn(14) || ax < -0.5) ? "left" : (btn(15) || ax > 0.5) ? "right" : null;
-    if (dir) handleDir(dir);
+    const d = (btn(12) || ay < -0.5) ? "up" : (btn(13) || ay > 0.5) ? "down"
+            : (btn(14) || ax < -0.5) ? "left" : (btn(15) || ax > 0.5) ? "right" : null;
+    if (d) { handleDir(d); dir = d; }
     action = action || btn(0) || btn(9);
+    back = back || btn(8);
   }
+  // 難易度は押した瞬間に1段だけ動かす。ゲームオーバー直後は、移動中に倒したままのスティックで変わらないようにする
+  const menu = state.phase === "title" || (state.phase === "gameover" && state.timer <= 0);
+  if (menu && dir !== pad.dir && (dir === "left" || dir === "right")) stepDifficulty(dir === "left" ? -1 : 1);
   if (action && !pad.action) handleAction();
+  if (back && !pad.back && !(state.phase === "gameover" && state.timer > 0)) handleRestart();
   pad.action = action;
+  pad.back = back;
+  pad.dir = dir;
 }
 
 // タブが裏に回ったら自動でポーズ

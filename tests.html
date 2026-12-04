@@ -271,6 +271,22 @@ frame.addEventListener("load", async () => {
     pads = [mk([]), mk([])]; P.pollGamepad(); pads = [mk([]), mk([9])]; P.pollGamepad(); P.pollGamepad(); if (P.state.phase !== "play") return ["second pad", P.state.phase];
     pads = [null]; P.pollGamepad();
   });
+  t("ゲームパッド：スタート前は左右で難易度を1段ずつ選び、Back でリスタート（確認つき）", () => {
+    let pads = [];
+    Object.defineProperty(win.navigator, "getGamepads", { configurable: true, value: () => pads });
+    const mk = (pressed = [], axes = [0, 0]) => ({ buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: pressed.includes(i) })), axes });
+    const poll = (...a) => { pads = [mk(...a)]; P.pollGamepad(); return P.state.difficulty; };
+    P.setPhase("title"); P.setDifficulty("easy"); poll();
+    const got = [poll([15]), poll([15])];                 // 押しっぱなしは1段だけ
+    poll(); got.push(poll([15])); poll(); got.push(poll([], [-0.9, 0])); poll(); got.push(poll([14])); poll(); got.push(poll([14]));
+    if (got.join() !== "normal,normal,hard,normal,easy,easy") return got;
+    P.setDifficulty("normal"); poll(); freshPlay(); poll([15]); if (P.state.difficulty !== "normal") return "changed during play";
+    P.setPhase("gameover", 1); poll(); poll([14]); if (P.state.difficulty !== "normal") return "changed during guard";
+    poll([8]); if (P.state.phase !== "gameover") return ["back during guard", P.state.phase];
+    freshPlay(); poll(); poll([8]); poll([8]); if (!(P.state.phase === "paused" && P.state.confirmRestart)) return ["confirm", P.state.phase];
+    poll(); poll([8]); if (P.state.phase !== "ready") return ["restart", P.state.phase];
+    poll(); pads = []; P.setPhase("title");
+  });
   t("ウィンドウがフォーカスを失うとポーズする（ポーズ中は進まない）", () => {
     freshPlay(); win.dispatchEvent(new win.Event("blur"));
     if (P.state.phase !== "paused") return P.state.phase;
