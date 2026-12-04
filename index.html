@@ -374,6 +374,7 @@ const DIFFS = {
   hard:   { label: "HARD",   lives: 2, speed: 1.12, fright: 5 },
 };
 const highKey = d => d === "normal" ? "pacman-high" : "pacman-high-" + d;
+const storedHigh = d => Number(store.get(highKey(d), 0)) || 0;
 const INIT_DIFF = DIFFS[store.get("pacman-diff", "normal")] ? store.get("pacman-diff", "normal") : "normal";
 
 const state = {
@@ -465,6 +466,7 @@ function newGame() {
   state.lives = DIFFS[state.difficulty].lives;
   state.ghostCombo = 0;
   state.extraLife = false;
+  state.high = Math.max(state.high, storedHigh(state.difficulty));   // 別のタブで更新された記録を取り込む
   state.startHigh = state.high;
   resetLevel();
   setPhase("ready", 2.2);
@@ -902,7 +904,8 @@ function addScore(n) {
   state.score += n;
   if (state.score > state.high) {
     state.high = state.score;
-    store.set(highKey(state.difficulty), state.high);
+    // 別のタブがもっと高い記録を保存していたら、上書きしない
+    if (state.high > storedHigh(state.difficulty)) store.set(highKey(state.difficulty), state.high);
   }
   if (!state.extraLife && state.score >= EXTRA_LIFE_AT) {
     state.extraLife = true;

@@ -349,6 +349,16 @@ frame.addEventListener("load", async () => {
     ];
     if (got.join() !== "dying,dying,play") return got;
   });
+  t("ハイスコア：別のタブが保存した高い記録を上書きせず、次のゲームで取り込む", () => {
+    const ls = win.localStorage; P.setPhase("title"); ls.removeItem("pacman-high"); P.setDifficulty("normal");
+    freshPlay(); P.state.high = 100; P.state.score = 100;
+    ls.setItem("pacman-high", "5000");                                 // 別のタブでの記録
+    place(13, 23, 0, "left"); P.grid[23][12] = "."; P.tick(0.3);       // 加点して保存の機会を作る
+    const kept = ls.getItem("pacman-high");
+    P.newGame(); const loaded = P.state.high;
+    ls.removeItem("pacman-high"); P.state.high = 0; P.setPhase("title");
+    if (!(kept === "5000" && loaded === 5000)) return { kept, loaded };
+  });
   t("ストレージが使えない環境でもゲームが動く（保存が例外を投げても続行）", () => {
     const proto = win.Storage.prototype, getI = proto.getItem, setI = proto.setItem;
     proto.getItem = () => { throw new Error("denied"); }; proto.setItem = () => { throw new Error("denied"); };
