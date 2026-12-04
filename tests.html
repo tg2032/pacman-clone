@@ -36,7 +36,7 @@ function report(name, ok, detail) {
   list.appendChild(li);
 }
 
-frame.addEventListener("load", () => {
+frame.addEventListener("load", async () => {
   const win = frame.contentWindow;
   const P = win.__pacman;
   if (!P) { document.getElementById("summary").textContent = "テストフックが見つかりません（index.html#test を確認）"; return; }
@@ -627,6 +627,27 @@ frame.addEventListener("load", () => {
     }
     if (walls || nan || errors.length) return { walls, nan, errors };
   });
+
+  // 非同期の処理を確かめるテストは、最後にまとめて実行する
+  const wakeName = "画面ロック防止：取得の完了前にポーズしても残らず、取得が重ならず、再開すると取り直す";
+  try {
+    const locks = [], waiting = [];
+    Object.defineProperty(win.navigator, "wakeLock", { configurable: true, value: { request: () => new Promise(resolve => waiting.push(resolve)) } });
+    const grant = async () => {
+      while (waiting.length) { const l = { released: false, release() { this.released = true; return Promise.resolve(); }, addEventListener() {} }; locks.push(l); waiting.shift()(l); }
+      await new Promise(r => setTimeout(r, 0));
+    };
+    const held = () => locks.filter(l => !l.released).length;
+    P.setPhase("title"); await new Promise(r => setTimeout(r, 500)); await grant(); locks.length = 0;   // ここまでのテストで始まった本物の要求が終わるのを待つ
+    P.setPhase("play"); const first = waiting.length; P.setPhase("paused"); await grant(); const afterPause = held();
+    P.setPhase("ready"); P.setPhase("play"); const requests = waiting.length; await grant(); const playing = held();
+    P.setPhase("paused"); await grant(); const paused = held();
+    P.setPhase("play"); await grant(); const resumed = held();
+    P.setPhase("title"); await grant(); const title = held();
+    const got = [first, afterPause, requests, playing, paused, resumed, title];
+    report(wakeName, got.join() === "1,0,1,1,0,1,0", got);
+  } catch (e) { report(wakeName, false, String(e)); }
+  finally { delete win.navigator.wakeLock; }
 
   try { for (const k of ["pacman-high", "pacman-high-easy", "pacman-high-hard", "pacman-diff", "pacman-muted", "pacman-rank", "pacman-rank-easy", "pacman-rank-hard"]) win.localStorage.removeItem(k); } catch (e) { /* 無視 */ }
   const s = document.getElementById("summary");

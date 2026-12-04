@@ -480,18 +480,26 @@ function setPhase(p, seconds = 0) {
 }
 
 // プレイ中はスマホの画面が暗くならないようにする（非対応環境では何もしない）
-let wakeLock = null;
+// ロックの取得は非同期なので、返ってくる前にポーズしたり、取得が重なったりしても残らないようにする
+let wakeLock = null, wakeWanted = false, wakePending = false;
 async function setWakeLock(on) {
+  wakeWanted = on;
   try {
-    if (on && !wakeLock && navigator.wakeLock) {
-      wakeLock = await navigator.wakeLock.request("screen");
-      wakeLock.addEventListener("release", () => { wakeLock = null; });
-    } else if (!on && wakeLock) {
+    if (!on) {
       const lock = wakeLock;
       wakeLock = null;
-      await lock.release();
+      if (lock) await lock.release();
+      return;
     }
-  } catch (e) { wakeLock = null; }
+    if (wakeLock || wakePending || !navigator.wakeLock) return;
+    wakePending = true;
+    let lock;
+    try { lock = await navigator.wakeLock.request("screen"); }
+    finally { wakePending = false; }
+    if (!wakeWanted) { await lock.release(); return; }   // 待っている間に不要になった
+    wakeLock = lock;
+    lock.addEventListener("release", () => { if (wakeLock === lock) wakeLock = null; });
+  } catch (e) { /* 使えない環境は無視 */ }
 }
 
 // ---------------------------------------------------------------- 効果音（WebAudio）
