@@ -550,6 +550,44 @@ const sfx = {
   clear() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.14, { delay: i * 0.12 })); },
   start() { [392, 523, 659, 784].forEach((f, i) => tone(f, 0.16, { delay: i * 0.14, gain: 0.04 })); },
 };
+// 背景のサイレン（アーケード版と同じく、プレイ中は鳴り続ける）。
+// 通常はエサが減るほど高く速くなり、イジケ中は低いうねり、目玉が巣へ戻る間は高い上昇音に変わる
+function sirenKind() {
+  if (state.phase !== "play" || state.muted) return "";
+  if (ghosts.some(g => g.mode === "eyes")) return "eyes";
+  if (ghosts.some(isFrightened)) return "fright";
+  return "siren";
+}
+function sirenTone(time) {
+  const kind = sirenKind();
+  if (kind === "eyes") return { kind, freq: 700 + 500 * ((time * 6) % 1) };
+  if (kind === "fright") return { kind, freq: 180 + 120 * Math.abs(Math.sin(time * Math.PI * 4)) };
+  if (kind === "siren") {
+    const progress = 1 - pelletsLeft / totalPellets;
+    const sweep = Math.abs(Math.sin(time * Math.PI * (2 + progress * 1.5)));
+    return { kind, freq: (330 + 200 * progress) * (1 + 0.35 * sweep) };
+  }
+  return { kind, freq: 0 };
+}
+const siren = { osc: null, gain: null };
+function updateSiren(time) {
+  if (!audio.ctx) return;
+  try {
+    const { kind, freq } = sirenTone(time);
+    if (!siren.osc) {
+      if (!kind) return;
+      siren.osc = audio.ctx.createOscillator();
+      siren.gain = audio.ctx.createGain();
+      siren.osc.type = "triangle";
+      siren.gain.gain.value = 0;
+      siren.osc.connect(siren.gain).connect(audio.master);
+      siren.osc.start();
+    }
+    const t = audio.ctx.currentTime;
+    siren.gain.gain.setTargetAtTime(kind ? 0.03 : 0, t, 0.03);   // 急に切ると「プツッ」と鳴るので、なめらかに上げ下げする
+    if (kind) siren.osc.frequency.setTargetAtTime(freq, t, 0.015);
+  } catch (e) { /* 音が出せない環境は無視 */ }
+}
 function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* 無視 */ } }
 
 function setMuted(m) {
@@ -1358,6 +1396,7 @@ function loop(now) {
     while (acc >= STEP) { update(STEP); acc -= STEP; }
   }
   draw(now / 1000);
+  updateSiren(clock);
   updateHud();
   requestAnimationFrame(loop);
 }
@@ -1385,7 +1424,7 @@ if (TEST) {
     get totalPellets() { return totalPellets; },
     get DPR() { return DPR; },
     get mazeLayerSize() { return mazeLayers ? [mazeLayers[0].blue.width, mazeLayers[0].blue.height, mazeLayers[1].white.width] : null; },
-    draw, DIFFS, setDifficulty, recordScore, loadRank, RANK_SIZE, update, handleDir, handleAction, handleRestart, setPhase, newGame, resetLevel, actorPos, ghostSpeed, pollGamepad,
+    draw, DIFFS, setDifficulty, recordScore, loadRank, RANK_SIZE, update, handleDir, handleAction, handleRestart, setPhase, newGame, resetLevel, actorPos, ghostSpeed, pollGamepad, sirenTone,
     tick(sec) { const n = Math.round(sec / STEP); for (let i = 0; i < n; i++) update(STEP); },
   };
 }

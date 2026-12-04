@@ -287,6 +287,19 @@ frame.addEventListener("load", async () => {
     poll(); poll([8]); if (P.state.phase !== "ready") return ["restart", P.state.phase];
     poll(); pads = []; P.setPhase("title");
   });
+  t("サイレン：プレイ中だけ鳴り、イジケ中・目玉が戻る間は音が変わり、エサが減るほど高くなる", () => {
+    freshPlay();
+    const kind = () => P.sirenTone(0).kind, got = [kind()];
+    P.pelletsLeft = P.totalPellets; const early = P.sirenTone(0).freq;
+    P.pelletsLeft = 10; const late = P.sirenTone(0).freq;
+    P.frightTimer = 5; got.push(kind());
+    P.ghosts[0].mode = "eyes"; got.push(kind());
+    P.ghosts[0].mode = "out"; P.frightTimer = 0;
+    P.state.muted = true; got.push(kind()); P.state.muted = false;
+    P.handleAction(); got.push(kind());
+    P.setPhase("ready"); got.push(kind()); P.setPhase("title");
+    if (!(got.join() === "siren,fright,eyes,,," && late > early * 1.3)) return { got, early, late };
+  });
   t("ウィンドウがフォーカスを失うとポーズする（ポーズ中は進まない）", () => {
     freshPlay(); win.dispatchEvent(new win.Event("blur"));
     if (P.state.phase !== "paused") return P.state.phase;
