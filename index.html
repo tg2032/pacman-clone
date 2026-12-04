@@ -915,7 +915,9 @@ function collide() {
   for (const g of ghosts) {
     if (g.mode === "eyes") continue;
     const q = actorPos(g);
-    if (Math.hypot(p.x - q.x, p.y - q.y) > TILE * 0.7) continue;
+    // 左右の端はワープでつながっているので、横の距離は近い側で測る
+    const dx = Math.abs(p.x - q.x);
+    if (Math.hypot(Math.min(dx, W - dx), p.y - q.y) > TILE * 0.7) continue;
     if (isFrightened(g)) {
       state.ghostCombo = Math.min(state.ghostCombo + 1, 4);
       const pts = 200 * Math.pow(2, state.ghostCombo - 1);

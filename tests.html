@@ -314,6 +314,20 @@ frame.addEventListener("load", () => {
     for (const type of ["pointerdown", "pointerup"]) w.dispatchEvent(new win.PointerEvent(type, { bubbles: true, pointerId: 9, button: 2, clientX: 50, clientY: 50 }));
     if (P.state.phase !== "play") return P.state.phase;
   });
+  t("ワープ通路の端をはさんで重なったゴーストにも当たり判定がある（離れていれば当たらない）", () => {
+    const at = (pacPos, ghostPos) => {
+      freshPlay(); P.ghosts.slice(1).forEach(g => { g.mode = "house"; g.release = 9999; g.queued = false; });
+      place(...pacPos); P.pac.stall = 999;
+      Object.assign(P.ghosts[0], { c: ghostPos[0], r: ghostPos[1], prog: ghostPos[2], dir: ghostPos[3], blocked: false, mode: "out" });
+      P.tick(1 / 120); return P.state.phase;
+    };
+    const got = [
+      at([0, 14, 0.4, "left"], [27, 14, 0.4, "right"]),   // 左端の外側と右端の外側：画面上は同じ通路の隣どうし
+      at([27, 14, 0.4, "right"], [0, 14, 0.4, "left"]),
+      at([0, 14, 0, "left"], [25, 14, 0, "right"]),       // 3マス離れていれば当たらない
+    ];
+    if (got.join() !== "dying,dying,play") return got;
+  });
   t("ストレージが使えない環境でもゲームが動く（保存が例外を投げても続行）", () => {
     const proto = win.Storage.prototype, getI = proto.getItem, setI = proto.setItem;
     proto.getItem = () => { throw new Error("denied"); }; proto.setItem = () => { throw new Error("denied"); };
